@@ -1,4 +1,4 @@
-"""Scraper de FAA NOTAM Search (FNS) con Selenium.
+"""Scraper de FAA NOTAM Search (FNS) con Playwright.
 
 Flujo del sitio (verificado 2026-12-17):
 1. La página inicial muestra un aviso; hay que pulsar "I've read and understood...".
@@ -6,24 +6,36 @@ Flujo del sitio (verificado 2026-12-17):
 3. Los resultados se renderizan con AngularJS en filas `tr.resultRow`; cada celda de dato
    lleva `title="Campo=Valor"` y la última celda contiene la condición (texto del NOTAM).
 
-Nota: FNS responde "Access Denied" a Chrome headless, así que se usa ventana visible.
+Nota: FNS responde "Access Denied" a Chrome headless, así que se usa ventana visible y el
+Chrome instalado en el sistema (channel="chrome"), sin descargar navegadores.
 """
 from __future__ import annotations
 
 import re
 from contextlib import contextmanager
 
-from selenium import webdriver
-from selenium.common.exceptions import TimeoutException
-from selenium.webdriver.chrome.options import Options
-from selenium.webdriver.common.by import By
-from selenium.webdriver.support.ui import WebDriverWait
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import Page, TimeoutError as PlaywrightTimeout, sync_playwright
 
 from .models import Notam, parse_fns_datetime
 
 FNS_URL = "https://notams.aim.faa.gov/notamSearch/"
 _ICAO = re.compile(r"^[A-Z0-9]{3,4}$")
 _FOUND = re.compile(r"(\d+)\s+NOTAM\(s\)\s+found", re.I)
+
+# Extrae, por fila, los pares title="Campo=Valor" y el texto de la última celda.
+_ROWS_JS = """
+rows => rows.map(r => {
+  const cells = [...r.querySelectorAll('td')];
+  const fields = {};
+  for (const c of cells) {
+    const t = c.getAttribute('title') || '';
+    const i = t.indexOf('=');
+    if (i > 0) fields[t.slice(0, i).trim()] = t.slice(i + 1).trim();
+  }
+  return {fields, text: cells.length ? cells[cells.length - 1].innerText : ''};
+})
+"""
 
 
 class FnsError(RuntimeError):
@@ -38,78 +50,59 @@ def validate_icao(code: str) -> str:
 
 
 @contextmanager
-def chrome_driver(headless: bool = False):
-    opts = Options()
-    opts.add_argument("--window-size=1400,1000")
-    if headless:  # FNS suele bloquearlo; se deja como opción para probar
-        opts.add_argument("--headless=new")
-    driver = webdriver.Chrome(options=opts)  # Selenium Manager descarga chromedriver
-    try:
-        yield driver
-    finally:
-        driver.quit()
+def browser_page(headless: bool = False):
+    """Abre Chrome (el instalado en el sistema) y entrega una página. headless suele ser bloqueado."""
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="chrome", headless=headless)
+        try:
+            page = browser.new_page(viewport={"width": 1400, "height": 1000})
+            yield page
+        finally:
+            browser.close()
 
 
-def _row_to_notam(row, location_fallback: str) -> Notam:
-    fields: dict[str, str] = {}
-    cells = row.find_elements(By.TAG_NAME, "td")
-    for cell in cells:
-        title = cell.get_attribute("title") or ""
-        if "=" in title:
-            key, _, value = title.partition("=")
-            fields[key.strip()] = value.strip()
-    text = " ".join(cells[-1].text.split()) if cells else ""
+def _to_notam(raw: dict, location_fallback: str) -> Notam:
+    f = raw["fields"]
     return Notam(
-        location=fields.get("Location", location_fallback),
-        number=fields.get("Number", ""),
-        notam_class=fields.get("Class", ""),
-        start_utc=parse_fns_datetime(fields.get("Start Date UTC", "")),
-        end_utc=parse_fns_datetime(fields.get("End Date UTC", "")),
-        text=text,
+        location=f.get("Location", location_fallback),
+        number=f.get("Number", ""),
+        notam_class=f.get("Class", ""),
+        start_utc=parse_fns_datetime(f.get("Start Date UTC", "")),
+        end_utc=parse_fns_datetime(f.get("End Date UTC", "")),
+        text=" ".join(raw["text"].split()),
     )
 
 
-def fetch_notams(icao: str, driver=None, timeout: int = 45) -> list[Notam]:
-    """Busca los NOTAMs de un aeropuerto/ubicación. Abre su propio Chrome si no se pasa driver."""
+def fetch_notams(icao: str, page: Page | None = None, timeout_ms: int = 45_000) -> list[Notam]:
+    """Busca los NOTAMs de una ubicación. Abre su propio Chrome si no se pasa `page`."""
     icao = validate_icao(icao)
-    if driver is None:
-        with chrome_driver() as d:
-            return fetch_notams(icao, driver=d, timeout=timeout)
+    if page is None:
+        with browser_page() as p:
+            return fetch_notams(icao, page=p, timeout_ms=timeout_ms)
 
-    wait = WebDriverWait(driver, timeout)
-    driver.get(FNS_URL)
-    if "access denied" in driver.title.lower():
-        raise FnsError("FNS devolvió 'Access Denied' (¿modo headless o IP bloqueada?)")
-
-    # 1) Aceptar el aviso inicial
+    page.set_default_timeout(timeout_ms)
     try:
-        accept = wait.until(lambda d: next(
-            (b for b in d.find_elements(By.TAG_NAME, "button") if "understood" in b.text.lower()), None))
-        accept.click()
-    except TimeoutException as e:
-        raise FnsError("No apareció el botón de aceptación del aviso de FNS") from e
+        page.goto(FNS_URL)
+        if "access denied" in page.title().lower():
+            raise FnsError("FNS devolvió 'Access Denied' (¿modo headless o IP bloqueada?)")
 
-    # 2) Rellenar y enviar la búsqueda
-    try:
-        box = wait.until(lambda d: d.find_element(By.NAME, "designatorsForLocation"))
-        wait.until(lambda d: box.is_displayed())
-    except TimeoutException as e:
-        raise FnsError("No apareció el formulario de búsqueda de FNS") from e
-    box.clear()
-    box.send_keys(icao)
-    search = next(b for b in driver.find_elements(By.CSS_SELECTOR, "button.btn-primary")
-                  if b.text.strip().lower() == "search")
-    search.click()
+        # 1) Aceptar el aviso inicial
+        page.get_by_role("button", name=re.compile("understood", re.I)).click()
 
-    # 3) Esperar el banner "N NOTAM(s) found" (cubre también N = 0)
-    try:
-        wait.until(lambda d: _FOUND.search(d.find_element(By.TAG_NAME, "body").text))
-    except TimeoutException as e:
-        raise FnsError("FNS no devolvió resultados a tiempo") from e
+        # 2) Rellenar y enviar la búsqueda
+        page.locator("input[name=designatorsForLocation]").fill(icao)
+        page.locator("button.btn-primary", has_text=re.compile(r"^\s*Search\s*$")).click()
 
-    expected = int(_FOUND.search(driver.find_element(By.TAG_NAME, "body").text).group(1))
-    rows = driver.find_elements(By.CSS_SELECTOR, "tr.resultRow")
-    notams = [_row_to_notam(r, icao) for r in rows]
+        # 3) Esperar el banner "N NOTAM(s) found" (cubre también N = 0)
+        page.get_by_text(_FOUND).first.wait_for()
+    except PlaywrightTimeout as e:
+        raise FnsError(f"FNS no respondió a tiempo: {str(e).splitlines()[0]}") from e
+    except PlaywrightError as e:
+        raise FnsError(f"Error de navegador: {str(e).splitlines()[0]}") from e
+
+    expected = int(_FOUND.search(page.locator("body").inner_text()).group(1))
+    raw_rows = page.locator("tr.resultRow").evaluate_all(_ROWS_JS)
+    notams = [_to_notam(r, icao) for r in raw_rows]
     if len(notams) != expected:
         raise FnsError(f"FNS indica {expected} NOTAMs pero se leyeron {len(notams)} filas")
     return notams

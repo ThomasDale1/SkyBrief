@@ -8,13 +8,15 @@ genera un resumen en español con semáforo de riesgo.
 
 ## Estado
 
-- [x] Día 1: entorno + primera búsqueda de NOTAMs con Selenium (FAA NOTAM Search)
-- [ ] Día 2: scrapers robustos, METAR/TAF (aviationweather.gov), fixtures offline
+- [x] Día 1: entorno + primera búsqueda de NOTAMs con Playwright (FAA NOTAM Search)
+- [ ] Día 2: scraper robusto (reintentos, paginación, texto ICAO completo, trazas de Playwright), METAR/TAF (aviationweather.gov), fixtures offline
 - [ ] Día 3: decodificador por reglas + CLI
 - [ ] Día 4: clasificación y resumen con LLM local (Ollama)
 - [ ] Día 5: UI Streamlit, CI, v1.0
 
 ## Instalación (Windows)
+
+Requiere Google Chrome instalado (Playwright lo usa con `channel="chrome"`, no descarga navegadores).
 
 ```powershell
 py -3.14 -m venv .venv
@@ -28,7 +30,7 @@ py -3.14 -m venv .venv
 .\.venv\Scripts\python.exe -m skybrief MSLP --json
 ```
 
-Se abre una ventana de Chrome (es normal, ver "Limitaciones") y se imprimen los NOTAMs vigentes.
+Playwright abre una ventana de Chrome (es normal, ver "Limitaciones") y se imprimen los NOTAMs vigentes.
 
 ## Limitaciones conocidas
 
