@@ -12,7 +12,10 @@ Chrome instalado en el sistema (channel="chrome"), sin descargar navegadores.
 from __future__ import annotations
 
 import re
+import time
 from contextlib import contextmanager
+from datetime import datetime
+from pathlib import Path
 
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page, TimeoutError as PlaywrightTimeout, sync_playwright
@@ -61,6 +64,10 @@ class FnsError(RuntimeError):
     """Fallo al obtener o leer resultados de FNS."""
 
 
+class FnsBlocked(FnsError):
+    """FNS rechazó la sesión ("Access Denied"). No se reintenta: insistir no ayuda."""
+
+
 def validate_icao(code: str) -> str:
     code = (code or "").strip().upper()
     if not _ICAO.match(code):
@@ -69,13 +76,31 @@ def validate_icao(code: str) -> str:
 
 
 @contextmanager
-def browser_page(headless: bool = False):
-    """Abre Chrome (el instalado en el sistema) y entrega una página. headless suele ser bloqueado."""
+def browser_page(headless: bool = False, trace_dir: Path | str | None = None):
+    """Abre Chrome (el instalado en el sistema) y entrega una página. headless suele ser bloqueado.
+
+    Con `trace_dir`, graba una traza de Playwright (capturas + DOM + red) y la guarda en
+    `trace_dir/trace-<fecha>.zip` SOLO si el bloque falla. Se abre con `playwright show-trace`.
+    """
     with sync_playwright() as p:
         browser = p.chromium.launch(channel="chrome", headless=headless)
         try:
-            page = browser.new_page(viewport={"width": 1400, "height": 1000})
-            yield page
+            context = browser.new_context(viewport={"width": 1400, "height": 1000})
+            if trace_dir:
+                context.tracing.start(screenshots=True, snapshots=True)
+            page = context.new_page()
+            try:
+                yield page
+            except BaseException:
+                if trace_dir:
+                    Path(trace_dir).mkdir(parents=True, exist_ok=True)
+                    name = f"trace-{datetime.now():%Y%m%d-%H%M%S}.zip"
+                    context.tracing.stop(path=str(Path(trace_dir) / name))
+                    trace_dir = None  # ya guardada
+                raise
+            finally:
+                if trace_dir:
+                    context.tracing.stop()  # éxito: descartar
         finally:
             browser.close()
 
@@ -131,18 +156,13 @@ def _load_all_rows(page: Page, expected: int, max_stalls: int = 4) -> None:
         count = new
 
 
-def fetch_notams(icao: str, page: Page | None = None, timeout_ms: int = 45_000) -> list[Notam]:
-    """Busca los NOTAMs de una ubicación. Abre su propio Chrome si no se pasa `page`."""
-    icao = validate_icao(icao)
-    if page is None:
-        with browser_page() as p:
-            return fetch_notams(icao, page=p, timeout_ms=timeout_ms)
-
+def _search_once(page: Page, icao: str, timeout_ms: int) -> list[Notam]:
+    """Un intento completo de búsqueda. Todo fallo de Playwright sale como `FnsError`."""
     page.set_default_timeout(timeout_ms)
     try:
         page.goto(FNS_URL)
         if "access denied" in page.title().lower():
-            raise FnsError("FNS devolvió 'Access Denied' (¿modo headless o IP bloqueada?)")
+            raise FnsBlocked("FNS devolvió 'Access Denied' (¿modo headless o IP bloqueada?)")
 
         # 1) Aceptar el aviso inicial
         page.get_by_role("button", name=re.compile("understood", re.I)).click()
@@ -153,19 +173,54 @@ def fetch_notams(icao: str, page: Page | None = None, timeout_ms: int = 45_000) 
 
         # 3) Esperar el banner "N NOTAM(s) found" (cubre también N = 0)
         page.get_by_text(_FOUND).first.wait_for()
+        found = _FOUND.search(page.locator("body").inner_text())
+        if not found:
+            raise FnsError("No se pudo leer el total de NOTAMs del banner")
+        expected = int(found.group(1))
+
+        # 4) Cargar todas las filas (scroll infinito) y extraer
+        _load_all_rows(page, expected)
+        records = page.evaluate(_RECORDS_JS, _RECORD_KEYS)
+        if records is not None:
+            notams = [notam_from_record(r, icao) for r in records]
+        else:  # respaldo: leer la tabla (sin texto ICAO)
+            raw_rows = page.locator("tr.resultRow").evaluate_all(_ROWS_JS)
+            notams = [_to_notam(r, icao) for r in raw_rows]
     except PlaywrightTimeout as e:
         raise FnsError(f"FNS no respondió a tiempo: {str(e).splitlines()[0]}") from e
     except PlaywrightError as e:
         raise FnsError(f"Error de navegador: {str(e).splitlines()[0]}") from e
 
-    expected = int(_FOUND.search(page.locator("body").inner_text()).group(1))
-    _load_all_rows(page, expected)
-    records = page.evaluate(_RECORDS_JS, _RECORD_KEYS)
-    if records is not None:
-        notams = [notam_from_record(r, icao) for r in records]
-    else:  # respaldo: leer la tabla (sin texto ICAO)
-        raw_rows = page.locator("tr.resultRow").evaluate_all(_ROWS_JS)
-        notams = [_to_notam(r, icao) for r in raw_rows]
     if len(notams) != expected:
         raise FnsError(f"FNS indica {expected} NOTAMs pero se leyeron {len(notams)} filas")
     return notams
+
+
+def fetch_notams(
+    icao: str,
+    page: Page | None = None,
+    timeout_ms: int = 45_000,
+    attempts: int = 3,
+    trace_dir: Path | str | None = None,
+) -> list[Notam]:
+    """Busca los NOTAMs de una ubicación, con reintentos (espera 2 s, 4 s, ...).
+
+    Abre su propio Chrome si no se pasa `page`; en ese caso `trace_dir` guarda una traza si
+    todos los intentos fallan. `FnsBlocked` y los errores de validación no se reintentan.
+    """
+    icao = validate_icao(icao)
+    if page is None:
+        with browser_page(trace_dir=trace_dir) as p:
+            return fetch_notams(icao, page=p, timeout_ms=timeout_ms, attempts=attempts)
+
+    last: FnsError | None = None
+    for i in range(attempts):
+        try:
+            return _search_once(page, icao, timeout_ms)
+        except FnsBlocked:
+            raise
+        except FnsError as e:
+            last = e
+            if i < attempts - 1:
+                time.sleep(2 ** (i + 1))
+    raise FnsError(f"{last} (tras {attempts} intentos)") from last
