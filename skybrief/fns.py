@@ -38,6 +38,25 @@ rows => rows.map(r => {
 """
 
 
+# Lee el modelo de datos que la propia página usa para pintar la tabla (scope de AngularJS,
+# `globalScope.notams`). Trae el mensaje ICAO completo y no exige un clic por NOTAM.
+# Devuelve null si la página no expone `angular` (entonces se usa el DOM como respaldo).
+_RECORD_KEYS = [
+    "facilityDesignator", "icaoId", "notamNumber", "featureName", "startDate", "endDate",
+    "icaoMessage", "traditionalMessage", "traditionalMessageFrom4thWord", "status", "cancelledOrExpired",
+]
+_RECORDS_JS = """
+keys => {
+  if (typeof angular === 'undefined') return null;
+  const row = document.querySelector('tr.resultRow');
+  const scope = row && angular.element(row).scope();
+  const list = scope && scope.globalScope && scope.globalScope.notams;
+  if (!Array.isArray(list)) return null;
+  return list.map(n => Object.fromEntries(keys.map(k => [k, n[k] ?? null])));
+}
+"""
+
+
 class FnsError(RuntimeError):
     """Fallo al obtener o leer resultados de FNS."""
 
@@ -61,6 +80,20 @@ def browser_page(headless: bool = False):
             browser.close()
 
 
+def notam_from_record(rec: dict, location_fallback: str = "") -> Notam:
+    """Convierte un registro del scope de FNS (ver `_RECORD_KEYS`) en un `Notam`. Función pura."""
+    text = rec.get("traditionalMessageFrom4thWord") or rec.get("traditionalMessage") or ""
+    return Notam(
+        location=rec.get("icaoId") or rec.get("facilityDesignator") or location_fallback,
+        number=rec.get("notamNumber") or "",
+        notam_class=(rec.get("featureName") or "").strip(),
+        start_utc=parse_fns_datetime(rec.get("startDate") or ""),
+        end_utc=parse_fns_datetime(rec.get("endDate") or ""),
+        text=" ".join(text.split()),
+        icao_text=(rec.get("icaoMessage") or "").replace("\r\n", "\n").strip(),
+    )
+
+
 def _to_notam(raw: dict, location_fallback: str) -> Notam:
     f = raw["fields"]
     return Notam(
@@ -71,6 +104,31 @@ def _to_notam(raw: dict, location_fallback: str) -> Notam:
         end_utc=parse_fns_datetime(f.get("End Date UTC", "")),
         text=" ".join(raw["text"].split()),
     )
+
+
+def _load_all_rows(page: Page, expected: int, max_stalls: int = 4) -> None:
+    """FNS carga 30 filas por vez (ngInfiniteScroll: `loadMore()`). Se desplaza hasta la última
+    fila para disparar la siguiente carga y se repite hasta tener `expected` filas.
+
+    Termina por tres vías: se alcanzó el total; no hubo progreso `max_stalls` veces seguidas
+    (se deja que el llamador detecte la discrepancia); o se superó un tope de vueltas.
+    """
+    rows = page.locator("tr.resultRow")
+    count, stalls = rows.count(), 0
+    for _ in range(expected // 10 + 10):  # tope de seguridad, nunca bucle infinito
+        if count >= expected or stalls >= max_stalls:
+            return
+        rows.last.scroll_into_view_if_needed()
+        page.mouse.wheel(0, 4000)  # por si el contenedor es el que hace scroll
+        try:
+            page.wait_for_function(
+                "n => document.querySelectorAll('tr.resultRow').length > n", arg=count, timeout=5_000
+            )
+        except PlaywrightTimeout:
+            stalls += 1
+        new = rows.count()
+        stalls = 0 if new > count else stalls
+        count = new
 
 
 def fetch_notams(icao: str, page: Page | None = None, timeout_ms: int = 45_000) -> list[Notam]:
@@ -101,8 +159,13 @@ def fetch_notams(icao: str, page: Page | None = None, timeout_ms: int = 45_000) 
         raise FnsError(f"Error de navegador: {str(e).splitlines()[0]}") from e
 
     expected = int(_FOUND.search(page.locator("body").inner_text()).group(1))
-    raw_rows = page.locator("tr.resultRow").evaluate_all(_ROWS_JS)
-    notams = [_to_notam(r, icao) for r in raw_rows]
+    _load_all_rows(page, expected)
+    records = page.evaluate(_RECORDS_JS, _RECORD_KEYS)
+    if records is not None:
+        notams = [notam_from_record(r, icao) for r in records]
+    else:  # respaldo: leer la tabla (sin texto ICAO)
+        raw_rows = page.locator("tr.resultRow").evaluate_all(_ROWS_JS)
+        notams = [_to_notam(r, icao) for r in raw_rows]
     if len(notams) != expected:
         raise FnsError(f"FNS indica {expected} NOTAMs pero se leyeron {len(notams)} filas")
     return notams

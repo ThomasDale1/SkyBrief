@@ -30,6 +30,7 @@ class Notam:
     start_utc: datetime | None
     end_utc: datetime | None  # None = permanente o sin fecha concreta
     text: str
+    icao_text: str = ""  # mensaje ICAO completo (línea Q, A, B, C, E...); vacío si FNS no lo trae
 
     def is_active(self, now: datetime | None = None) -> bool:
         now = now or datetime.now(timezone.utc)

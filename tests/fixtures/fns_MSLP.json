@@ -1,0 +1,80 @@
+[
+ {
+  "facilityDesignator": "MSLP",
+  "icaoId": "MSLP",
+  "notamNumber": "V0330/26",
+  "featureName": "Military",
+  "startDate": "12/16/2026 1915",
+  "endDate": "07/10/2027 2359",
+  "icaoMessage": "V0330/26 NOTAMN \r\nQ) MHCC/QPIAU/I/BO/A/000/999/1326N08903W005 \r\nA) MSLP \r\nB) 2612161915 \r\nC) 2707102359 \r\nE) [US DOD PROCEDURAL NOTAM] INSTRUMENT APPROACH PROCEDURE NOT AUTHORIZED ILS DME OR LOC Y RWY 07 AS PUBLISHED IN DOD FLIP",
+  "traditionalMessage": "!MSLP V0330/26 MSLP AERODROME INSTRUMENT APPROACH PROCEDURE NOT AUTHORIZED ILS DME OR LOC Y RWY 07 AS PUBLISHED IN DOD FLIP 2612161915-2707102359",
+  "traditionalMessageFrom4thWord": "[US DOD PROCEDURAL NOTAM] INSTRUMENT APPROACH PROCEDURE NOT AUTHORIZED ILS DME OR LOC Y RWY 07 AS PUBLISHED IN DOD FLIP",
+  "status": "Active",
+  "cancelledOrExpired": false
+ },
+ {
+  "facilityDesignator": "MSLP",
+  "icaoId": "MSLP",
+  "notamNumber": "V0331/26",
+  "featureName": "Military",
+  "startDate": "12/16/2026 1916",
+  "endDate": "07/10/2027 2359",
+  "icaoMessage": "V0331/26 NOTAMN \r\nQ) MHCC/QPIAU/I/BO/A/000/999/1326N08903W005 \r\nA) MSLP \r\nB) 2612161916 \r\nC) 2707102359 \r\nE) [US DOD PROCEDURAL NOTAM] INSTRUMENT APPROACH PROCEDURE NOT AUTHORIZED VOR DME Z RWY 07 AS PUBLISHED IN DOD FLIP",
+  "traditionalMessage": "!MSLP V0331/26 MSLP AERODROME INSTRUMENT APPROACH PROCEDURE NOT AUTHORIZED VOR DME Z RWY 07 AS PUBLISHED IN DOD FLIP 2612161916-2707102359",
+  "traditionalMessageFrom4thWord": "[US DOD PROCEDURAL NOTAM] INSTRUMENT APPROACH PROCEDURE NOT AUTHORIZED VOR DME Z RWY 07 AS PUBLISHED IN DOD FLIP",
+  "status": "Active",
+  "cancelledOrExpired": false
+ },
+ {
+  "facilityDesignator": "MSLP",
+  "icaoId": "MSLP",
+  "notamNumber": "A2477/26",
+  "featureName": "International",
+  "startDate": "11/23/2026 1200",
+  "endDate": "02/23/2027 1200",
+  "icaoMessage": "A2477/26 NOTAMN \r\nQ)MHCC/QSPXX/IV/BO/AE/000/999/1326N08903W005\r\nA)MSLP B)2611231200 C)2702231200\r\nE)APP PERSONNEL ON JOB TRAINING UNDER SUPERVISION",
+  "traditionalMessage": " ",
+  "traditionalMessageFrom4thWord": "APP PERSONNEL ON JOB TRAINING UNDER SUPERVISION",
+  "status": "Active",
+  "cancelledOrExpired": false
+ },
+ {
+  "facilityDesignator": "MSLP",
+  "icaoId": "MSLP",
+  "notamNumber": "A2182/26",
+  "featureName": "International",
+  "startDate": "10/19/2026 0330",
+  "endDate": "01/18/2027 2200",
+  "icaoMessage": "A2182/26 NOTAMN \r\nQ)MHCC/QWULW/IV/BO/AW/160/190/1326N08903W005\r\nA)MSLP B)2610190330 C)2701182200\r\nD)MON TUE THU SAT 0330-2200\r\nE)UNMANNED AIRCRAFT WILL TAKE PLACE\r\nF)16000FT AMSL G)19000FT AMSL",
+  "traditionalMessage": " ",
+  "traditionalMessageFrom4thWord": "UNMANNED AIRCRAFT WILL TAKE PLACE\r\nF)16000FT AMSL G)19000FT AMSL",
+  "status": "Active",
+  "cancelledOrExpired": false
+ },
+ {
+  "facilityDesignator": "MSLP",
+  "icaoId": "MSLP",
+  "notamNumber": "A2545/26",
+  "featureName": "International",
+  "startDate": "12/24/2026 0000",
+  "endDate": "01/06/2027 2359",
+  "icaoMessage": "A2545/26 NOTAMN \r\nQ)MHCC/QFATT/IV/BO/A/000/999/1326N08903W005\r\nA)MSLP B)2612240000 C)2701062359\r\nE)TRIGGER NOTAM-PERM EL SALVADOR AIRAC EAIP AMDT 19/26 WEF 24 DEC\r\n2026 AFFECTED PARTS MSLP AD 2, AD 2.24 AREA CHART, AD CHART, TYPE A\r\nOBST CHART, PARKING AND DCKG CHART",
+  "traditionalMessage": " ",
+  "traditionalMessageFrom4thWord": "TRIGGER NOTAM-PERM EL SALVADOR AIRAC EAIP AMDT 19/26 WEF 24 DEC\r\n2026 AFFECTED PARTS MSLP AD 2, AD 2.24 AREA CHART, AD CHART, TYPE A\r\nOBST CHART, PARKING AND DCKG CHART",
+  "status": "Active",
+  "cancelledOrExpired": false
+ },
+ {
+  "facilityDesignator": "MSLP",
+  "icaoId": "MSLP",
+  "notamNumber": "A2713/26",
+  "featureName": "International",
+  "startDate": "12/17/2026 0800",
+  "endDate": "12/19/2026 0330",
+  "icaoMessage": "A2713/26 NOTAMN \r\nQ)MHCC/QWULW/IV/BO/AW/090/100/1326N08903W005\r\nA)MSLP B)2612170800 C)2612190330\r\nD)17 0800-2359, 18 0000-0330 0800-2359, 19 0000-0330\r\nE)UNMANNED AIRCRAFT WILL TAKE PLACE\r\nF)9000FT AMSL G)10000FT AMSL",
+  "traditionalMessage": " ",
+  "traditionalMessageFrom4thWord": "UNMANNED AIRCRAFT WILL TAKE PLACE\r\nF)9000FT AMSL G)10000FT AMSL",
+  "status": "Active",
+  "cancelledOrExpired": false
+ }
+]
